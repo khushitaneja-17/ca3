@@ -1,0 +1,529 @@
+
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+.sim-wrap{padding:1rem;display:flex;flex-direction:column;gap:12px}
+.top-row{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.panel{background:var(--color-background-primary);border:0.5px solid var(--color-border-tertiary);border-radius:var(--border-radius-lg);padding:12px}
+.panel-title{font-size:11px;font-weight:500;color:var(--color-text-secondary);text-transform:uppercase;letter-spacing:.06em;margin-bottom:10px}
+.serial{background:#0d1117;border-radius:var(--border-radius-md);padding:10px;height:110px;overflow-y:auto;font-size:11px;font-family:var(--font-mono)}
+.serial-line{color:#4ec9b0;margin-bottom:2px}
+.serial-line span{color:#9cdcfe}
+.controls{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.btn{padding:6px 14px;border-radius:var(--border-radius-md);border:0.5px solid var(--color-border-secondary);background:var(--color-background-secondary);color:var(--color-text-primary);cursor:pointer;font-size:13px;transition:background .15s}
+.btn:hover{background:var(--color-background-tertiary)}
+.btn.active{background:#1a3a1a;color:#27ae60;border-color:#27ae60}
+.btn.stop{border-color:#e74c3c;color:#e74c3c}
+.speed-row{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--color-text-secondary);flex:1}
+.speed-row input{flex:1;min-width:80px}
+.led{width:22px;height:22px;border-radius:50%;border:2px solid rgba(255,255,255,.1);transition:background .2s,box-shadow .2s}
+.led-g{background:#1a3a1a}.led-g.on{background:#27ae60;box-shadow:0 0 8px #27ae60}
+.led-y{background:#3a3a1a}.led-y.on{background:#f1c40f;box-shadow:0 0 8px #f1c40f}
+.led-r{background:#3a1a1a}.led-r.on{background:#e74c3c;box-shadow:0 0 8px #e74c3c}
+.zone-badge{display:inline-block;padding:3px 10px;border-radius:20px;font-size:12px;font-weight:500}
+.zone-safe{background:#1a3a1a;color:#27ae60}
+.zone-warn{background:#3a3a1a;color:#f1c40f}
+.zone-danger{background:#3a1a1a;color:#e74c3c}
+.vib-dot{width:13px;height:13px;border-radius:50%;background:#333;border:2px solid var(--color-border-tertiary);transition:background .1s,box-shadow .1s}
+.vib-dot.active{background:#f39c12;box-shadow:0 0 6px #f39c12}
+.stat-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.stat-card{background:var(--color-background-secondary);border-radius:var(--border-radius-md);padding:8px 10px}
+.lbl{font-size:11px;color:var(--color-text-secondary);margin-bottom:2px}
+.val{font-size:16px;font-weight:500;color:var(--color-text-primary)}
+.gate-status{font-size:11px;padding:2px 8px;border-radius:10px;font-weight:500}
+.gate-open{background:#1a3a1a;color:#27ae60}
+.gate-closed{background:#3a1a1a;color:#e74c3c}
+</style>
+
+<div class="sim-wrap">
+<h2 class="sr-only">Smart Railway Safety System simulation with realistic servo gate, zone detection, LED indicators and serial monitor.</h2>
+
+<div class="controls">
+  <button class="btn active" id="startBtn" onclick="toggleSim()">Start simulation</button>
+  <div class="speed-row">
+    <span>Train speed:</span>
+    <input type="range" min="1" max="8" step="1" value="3" id="speedSlider" oninput="updateSpeed(this.value)">
+    <span id="speedLabel">3x</span>
+  </div>
+  <button class="btn" onclick="resetSim()">Reset</button>
+</div>
+
+<div class="top-row">
+<div class="panel">
+  <div class="panel-title">Railway crossing — live view</div>
+  <canvas id="c" style="width:100%;border-radius:var(--border-radius-md);display:block"></canvas>
+</div>
+
+<div class="panel">
+  <div class="panel-title">Arduino controller — pin status</div>
+  <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:10px">
+    <div>
+      <div class="lbl">HC-SR04 distance (pin 9/10)</div>
+      <div style="display:flex;align-items:baseline;gap:4px">
+        <span style="font-size:22px;font-weight:500;color:var(--color-text-primary)" id="distVal">---</span>
+        <span style="font-size:12px;color:var(--color-text-secondary)">cm</span>
+      </div>
+    </div>
+    <span class="zone-badge zone-safe" id="zoneBadge">SAFE</span>
+  </div>
+
+  <div style="display:flex;gap:16px;align-items:center;margin-bottom:10px">
+    <div>
+      <div class="lbl">LEDs (pin 2/3/4)</div>
+      <div style="display:flex;gap:8px;align-items:center;margin-top:4px">
+        <div class="led led-g on" id="ledG"></div>
+        <div class="led led-y" id="ledY"></div>
+        <div class="led led-r" id="ledR"></div>
+        <span style="font-size:11px;color:var(--color-text-secondary)">G / Y / R</span>
+      </div>
+    </div>
+    <div>
+      <div class="lbl">Vibration (pin 7)</div>
+      <div style="display:flex;align-items:center;gap:6px;margin-top:4px">
+        <div class="vib-dot" id="vibDot"></div>
+        <span style="font-size:12px;color:var(--color-text-secondary)" id="vibLabel">LOW</span>
+      </div>
+    </div>
+    <div>
+      <div class="lbl">Buzzer (pin 5)</div>
+      <div style="display:flex;align-items:center;gap:6px;margin-top:4px">
+        <div class="vib-dot" id="buzzDot"></div>
+        <span style="font-size:12px;color:var(--color-text-secondary)" id="buzzLabel">OFF</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="stat-grid">
+    <div class="stat-card">
+      <div class="lbl">Servo angle (pin 6)</div>
+      <div class="val" id="servoAngle">90°</div>
+      <span class="gate-status gate-open" id="gateStatus">OPEN</span>
+    </div>
+    <div class="stat-card">
+      <div class="lbl">Loop count</div>
+      <div class="val" id="loopCount">0</div>
+      <span style="font-size:11px;color:var(--color-text-secondary)">@ 9600 baud</span>
+    </div>
+  </div>
+</div>
+</div>
+
+<div class="panel">
+  <div class="panel-title">Serial monitor — Arduino Uno output</div>
+  <div class="serial" id="serialOut">
+    <div class="serial-line" style="color:#6a9955">// Smart Railway Safety System — ready</div>
+    <div class="serial-line" style="color:#6a9955">// TRIG=9 ECHO=10 GREEN=2 YELLOW=3 RED=4 BUZZER=5 SERVO=6 VIB=7</div>
+    <div class="serial-line" style="color:#6a9955">// Waiting for train...</div>
+  </div>
+</div>
+</div>
+
+<script>
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+
+let W, H;
+function resize() {
+  W = canvas.parentElement.clientWidth - 24;
+  H = Math.round(W * 0.42);
+  canvas.width = W;
+  canvas.height = H;
+}
+resize();
+window.addEventListener('resize', () => { resize(); });
+
+let running = false, raf, lastTime = 0;
+let trainX = -220;
+let speedMult = 3;
+let loopN = 0;
+let gateAngle = 90;
+let targetAngle = 90;
+let buzzPhase = 0, buzzOn = false, buzzFast = false;
+let vibActive = false;
+let lastLogDist = -999, lastZone = 'safe';
+let serialLines = 3;
+
+function updateSpeed(v) { speedMult = +v; document.getElementById('speedLabel').textContent = v + 'x'; }
+
+function crossX() { return Math.round(W * 0.58); }
+function dist() {
+  const front = trainX + 210;
+  const d = Math.max(0, crossX() - front);
+  return Math.round(d * 0.6);
+}
+function zone(d) { return d > 100 ? 'safe' : d > 50 ? 'warn' : 'danger'; }
+
+function addSerial(html, color) {
+  const out = document.getElementById('serialOut');
+  if (serialLines > 80) out.removeChild(out.firstChild);
+  const div = document.createElement('div');
+  div.className = 'serial-line';
+  if (color) div.style.color = color;
+  div.innerHTML = html;
+  out.appendChild(div);
+  out.scrollTop = 9999;
+  serialLines++;
+}
+
+function setZone(z) {
+  ['ledG','ledY','ledR'].forEach(id => document.getElementById(id).classList.remove('on'));
+  const badge = document.getElementById('zoneBadge');
+  badge.className = 'zone-badge';
+  if (z==='safe')   { document.getElementById('ledG').classList.add('on'); badge.classList.add('zone-safe');   badge.textContent='SAFE';    buzzFast=false; }
+  else if(z==='warn'){ document.getElementById('ledY').classList.add('on'); badge.classList.add('zone-warn');   badge.textContent='WARNING'; buzzFast=false; }
+  else              { document.getElementById('ledR').classList.add('on'); badge.classList.add('zone-danger'); badge.textContent='DANGER';  buzzFast=true;  }
+}
+
+function updateGateUI() {
+  const a = Math.round(gateAngle);
+  document.getElementById('servoAngle').textContent = a + '°';
+  const open = a > 45;
+  const gs = document.getElementById('gateStatus');
+  gs.textContent = open ? 'OPEN' : 'CLOSED';
+  gs.className = 'gate-status ' + (open ? 'gate-open' : 'gate-closed');
+}
+
+function toggleSim() {
+  running = !running;
+  const btn = document.getElementById('startBtn');
+  if (running) {
+    btn.textContent = 'Stop simulation'; btn.classList.remove('active'); btn.classList.add('stop');
+    lastTime = performance.now(); raf = requestAnimationFrame(tick);
+  } else {
+    btn.textContent = 'Start simulation'; btn.classList.add('active'); btn.classList.remove('stop');
+    cancelAnimationFrame(raf);
+  }
+}
+
+function resetSim() {
+  cancelAnimationFrame(raf); running = false; trainX = -220; loopN = 0;
+  gateAngle = 90; targetAngle = 90; lastZone = 'safe'; lastLogDist = -999;
+  buzzOn = false; vibActive = false;
+  const btn = document.getElementById('startBtn');
+  btn.textContent = 'Start simulation'; btn.classList.add('active'); btn.classList.remove('stop');
+  setZone('safe'); updateGateUI();
+  document.getElementById('distVal').textContent = '---';
+  document.getElementById('loopCount').textContent = '0';
+  document.getElementById('vibDot').classList.remove('active'); document.getElementById('vibLabel').textContent = 'LOW';
+  document.getElementById('buzzDot').classList.remove('active'); document.getElementById('buzzLabel').textContent = 'OFF';
+  document.getElementById('serialOut').innerHTML = '<div class="serial-line" style="color:#6a9955">// System reset — ready</div>';
+  serialLines = 1;
+  draw();
+}
+
+function drawScene(tx, gAngle) {
+  const cx = crossX();
+  ctx.clearRect(0, 0, W, H);
+
+  // Sky gradient
+  const sky = ctx.createLinearGradient(0,0,0,H*0.65);
+  sky.addColorStop(0,'#0d1117'); sky.addColorStop(1,'#1a2535');
+  ctx.fillStyle = sky; ctx.fillRect(0,0,W,H*0.65);
+
+  // Ground
+  ctx.fillStyle = '#1e3a14'; ctx.fillRect(0, H*0.65, W, H*0.35);
+
+  // Road (vertical strip crossing tracks)
+  const roadW = Math.round(W*0.13);
+  ctx.fillStyle = '#4a4a4a'; ctx.fillRect(cx - roadW/2, H*0.55, roadW, H*0.45);
+  // road markings
+  ctx.fillStyle = '#fff'; ctx.globalAlpha = 0.5;
+  for (let y = H*0.6; y < H; y += 28) { ctx.fillRect(cx - 3, y, 6, 14); }
+  ctx.globalAlpha = 1;
+
+  // Track ballast
+  ctx.fillStyle = '#6b5e4a';
+  ctx.fillRect(0, H*0.6, W, H*0.12);
+
+  // Rail ties
+  ctx.fillStyle = '#4a3520';
+  for (let x = -10; x < W+10; x += 28) {
+    ctx.fillRect(x, H*0.61, 20, H*0.09);
+  }
+
+  // Rails (two parallel)
+  const r1y = H*0.62, r2y = H*0.68;
+  ctx.strokeStyle = '#b8b8b8'; ctx.lineWidth = 4; ctx.lineCap = 'butt';
+  ctx.beginPath(); ctx.moveTo(0, r1y); ctx.lineTo(W, r1y); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(0, r2y); ctx.lineTo(W, r2y); ctx.stroke();
+  // rail shine
+  ctx.strokeStyle = '#e0e0e0'; ctx.lineWidth = 1.5;
+  ctx.beginPath(); ctx.moveTo(0, r1y-1); ctx.lineTo(W, r1y-1); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(0, r2y-1); ctx.lineTo(W, r2y-1); ctx.stroke();
+
+  // Zone overlays on ground
+  const zoneY = H*0.6, zoneH = H*0.12;
+  ctx.globalAlpha = 0.18;
+  ctx.fillStyle = '#27ae60'; ctx.fillRect(0, zoneY, cx - roadW/2, zoneH);
+  ctx.fillStyle = '#f1c40f'; ctx.fillRect(cx - roadW/2 - W*0.12, zoneY, W*0.12, zoneH);
+  ctx.fillStyle = '#e74c3c'; ctx.fillRect(cx - roadW/2 - W*0.22, zoneY, W*0.10, zoneH);
+  ctx.globalAlpha = 1;
+
+  // === REALISTIC GATE — RIGHT SIDE ===
+  const postX = cx + roadW/2 + 10;
+  const postBaseY = H*0.6;
+  const postH = H*0.32;
+  const pivotY = postBaseY - postH + 12;
+
+  // Post base block
+  ctx.fillStyle = '#888'; ctx.fillRect(postX - 5, postBaseY - 6, 10, 8);
+
+  // Post body
+  const postGrad = ctx.createLinearGradient(postX-6,0,postX+6,0);
+  postGrad.addColorStop(0,'#ccc'); postGrad.addColorStop(0.4,'#fff'); postGrad.addColorStop(1,'#999');
+  ctx.fillStyle = postGrad; ctx.fillRect(postX - 5, pivotY, 10, postBaseY - pivotY - 6);
+
+  // Red/white bands on post
+  for (let i = 0; i < 3; i++) {
+    ctx.fillStyle = i%2===0 ? '#e74c3c' : '#fff';
+    ctx.fillRect(postX - 5, pivotY + i*14, 10, 14);
+  }
+
+  // Pivot circle
+  ctx.fillStyle = '#555'; ctx.beginPath(); ctx.arc(postX, pivotY, 7, 0, Math.PI*2); ctx.fill();
+  ctx.fillStyle = '#888'; ctx.beginPath(); ctx.arc(postX, pivotY, 4, 0, Math.PI*2); ctx.fill();
+
+  // === GATE ARM (rotates from 90°=up to 0°=horizontal) ===
+  const armLen = roadW * 2.2;
+  const rad = (gAngle - 90) * Math.PI / 180; // 90=up(closed road), 0=horizontal
+  // At gAngle=90 (open): arm points straight up
+  // At gAngle=0 (closed): arm is horizontal blocking road
+
+  ctx.save();
+  ctx.translate(postX, pivotY);
+  ctx.rotate(rad);
+
+  // Arm shadow
+  ctx.globalAlpha = 0.2;
+  ctx.fillStyle = '#000';
+  ctx.fillRect(2, -armLen + 2, 10, armLen);
+  ctx.globalAlpha = 1;
+
+  // Draw arm as striped bar
+  const stripes = Math.floor(armLen / 18);
+  for (let s = 0; s < stripes; s++) {
+    ctx.fillStyle = s%2===0 ? '#e74c3c' : '#f0f0f0';
+    ctx.fillRect(0, -armLen + s*18, 8, 18);
+  }
+
+  // Arm tip bulb (reflector)
+  ctx.fillStyle = '#ffdd00';
+  ctx.beginPath(); ctx.arc(4, -armLen+4, 5, 0, Math.PI*2); ctx.fill();
+  ctx.strokeStyle = '#cc9900'; ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.arc(4, -armLen+4, 5, 0, Math.PI*2); ctx.stroke();
+
+  ctx.restore();
+
+  // === LEFT SIDE GATE ===
+  const postXL = cx - roadW/2 - 10;
+  const postGradL = ctx.createLinearGradient(postXL-6,0,postXL+6,0);
+  postGradL.addColorStop(0,'#999'); postGradL.addColorStop(0.6,'#fff'); postGradL.addColorStop(1,'#ccc');
+  ctx.fillStyle = postGradL; ctx.fillRect(postXL - 5, pivotY, 10, postBaseY - pivotY - 6);
+  for (let i = 0; i < 3; i++) {
+    ctx.fillStyle = i%2===0 ? '#e74c3c' : '#fff';
+    ctx.fillRect(postXL - 5, pivotY + i*14, 10, 14);
+  }
+  ctx.fillStyle = '#888'; ctx.fillRect(postXL - 5, postBaseY - 6, 10, 8);
+  ctx.fillStyle = '#555'; ctx.beginPath(); ctx.arc(postXL, pivotY, 7, 0, Math.PI*2); ctx.fill();
+  ctx.fillStyle = '#888'; ctx.beginPath(); ctx.arc(postXL, pivotY, 4, 0, Math.PI*2); ctx.fill();
+
+  // Left arm (mirrors — rotates opposite)
+  const radL = (90 - gAngle) * Math.PI / 180;
+  ctx.save();
+  ctx.translate(postXL, pivotY);
+  ctx.rotate(radL);
+  const armLenL = roadW * 2.2;
+  ctx.globalAlpha = 0.2;
+  ctx.fillStyle = '#000'; ctx.fillRect(-10, -armLenL + 2, 10, armLenL);
+  ctx.globalAlpha = 1;
+  const stripesL = Math.floor(armLenL / 18);
+  for (let s = 0; s < stripesL; s++) {
+    ctx.fillStyle = s%2===0 ? '#e74c3c' : '#f0f0f0';
+    ctx.fillRect(-8, -armLenL + s*18, 8, 18);
+  }
+  ctx.fillStyle = '#ffdd00';
+  ctx.beginPath(); ctx.arc(-4, -armLenL+4, 5, 0, Math.PI*2); ctx.fill();
+  ctx.strokeStyle = '#cc9900'; ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.arc(-4, -armLenL+4, 5, 0, Math.PI*2); ctx.stroke();
+  ctx.restore();
+
+  // === WARNING LIGHTS on posts ===
+  const d = dist();
+  const z = zone(d);
+  const lightBlink = Math.floor(Date.now() / 350) % 2 === 0;
+  const showLight = z !== 'safe' && lightBlink;
+
+  // Right light
+  ctx.fillStyle = showLight ? '#e74c3c' : '#5a2020';
+  ctx.beginPath(); ctx.arc(postX, pivotY - 14, 6, 0, Math.PI*2); ctx.fill();
+  if (showLight) { ctx.globalAlpha = 0.3; ctx.fillStyle = '#e74c3c'; ctx.beginPath(); ctx.arc(postX, pivotY-14, 12, 0, Math.PI*2); ctx.fill(); ctx.globalAlpha = 1; }
+
+  // Left light
+  ctx.fillStyle = showLight ? '#e74c3c' : '#5a2020';
+  ctx.beginPath(); ctx.arc(postXL, pivotY - 14, 6, 0, Math.PI*2); ctx.fill();
+  if (showLight) { ctx.globalAlpha = 0.3; ctx.fillStyle = '#e74c3c'; ctx.beginPath(); ctx.arc(postXL, pivotY-14, 12, 0, Math.PI*2); ctx.fill(); ctx.globalAlpha = 1; }
+
+  // === TRAIN ===
+  const trainY = H*0.59;
+  if (tx > -220 && tx < W + 10) {
+    // Shadow
+    ctx.globalAlpha = 0.3;
+    ctx.fillStyle = '#000'; ctx.fillRect(tx + 6, trainY + 22, 210, 6);
+    ctx.globalAlpha = 1;
+
+    // Car 1
+    drawCar(ctx, tx, trainY, 60, 26, '#2471a3', '#1a5276');
+    // Car 2
+    drawCar(ctx, tx + 63, trainY, 60, 26, '#1a6b5c', '#0e4d40');
+    // Locomotive
+    drawLoco(ctx, tx + 126, trainY);
+
+    // Wheels
+    const wheelY = trainY + 24;
+    const wc = '#1a1a1a', ws = '#888';
+    [[tx+8],[tx+44],[tx+71],[tx+107],[tx+138],[tx+172]].forEach(([wx]) => {
+      ctx.fillStyle = wc; ctx.beginPath(); ctx.arc(wx, wheelY, 7, 0, Math.PI*2); ctx.fill();
+      ctx.strokeStyle = ws; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(wx, wheelY, 7, 0, Math.PI*2); ctx.stroke();
+      ctx.fillStyle = ws; ctx.beginPath(); ctx.arc(wx, wheelY, 2, 0, Math.PI*2); ctx.fill();
+    });
+
+    // Headlight
+    if (z !== 'safe') {
+      ctx.fillStyle = 'rgba(255,230,100,0.15)';
+      ctx.beginPath();
+      ctx.moveTo(tx+210, trainY+8);
+      ctx.lineTo(tx+210 + 60, trainY-10);
+      ctx.lineTo(tx+210 + 60, trainY+28);
+      ctx.closePath(); ctx.fill();
+    }
+  }
+
+  // Distance beam from sensor
+  if (tx > -180 && tx < cx) {
+    const front = tx + 210;
+    const beamLen = Math.max(0, cx - roadW/2 - front - 2);
+    if (beamLen > 0) {
+      ctx.globalAlpha = 0.12;
+      ctx.fillStyle = '#00ff99';
+      ctx.fillRect(front, H*0.64, beamLen, 4);
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = '#00ff99';
+      ctx.beginPath(); ctx.arc(front + beamLen, H*0.66, 3, 0, Math.PI*2); ctx.fill();
+    }
+  }
+
+  // Distance label
+  ctx.fillStyle = 'rgba(0,0,0,0.55)'; ctx.fillRect(6, H-22, 180, 18);
+  ctx.fillStyle = '#aaa'; ctx.font = '11px monospace';
+  ctx.fillText('Distance: ' + (running || loopN > 0 ? dist() + ' cm' : '-- cm'), 10, H - 9);
+
+  // Zone legend
+  ctx.fillStyle = 'rgba(0,0,0,0.55)'; ctx.fillRect(W - 160, H-22, 154, 18);
+  ctx.fillStyle = '#27ae60'; ctx.fillText('SAFE ', W-156, H-9);
+  ctx.fillStyle = '#f1c40f'; ctx.fillText('WARN ', W-118, H-9);
+  ctx.fillStyle = '#e74c3c'; ctx.fillText('DANGER', W-80, H-9);
+}
+
+function drawCar(ctx, x, y, w, h, top, bot) {
+  ctx.fillStyle = bot; ctx.fillRect(x, y+h/2, w, h/2);
+  ctx.fillStyle = top; ctx.fillRect(x, y, w, h/2);
+  ctx.fillStyle = 'rgba(180,220,255,0.5)';
+  for (let i=0;i<3;i++) ctx.fillRect(x+6+i*18, y+4, 10, 8);
+  ctx.strokeStyle = '#0a3a5a'; ctx.lineWidth = 1;
+  ctx.strokeRect(x, y, w, h);
+}
+
+function drawLoco(ctx, x, y) {
+  // Boiler
+  ctx.fillStyle = '#922b21'; ctx.fillRect(x, y+4, 80, 22);
+  // Cab
+  ctx.fillStyle = '#c0392b'; ctx.fillRect(x+52, y, 28, 26);
+  // Nose
+  ctx.fillStyle = '#a93226'; ctx.fillRect(x, y+8, 10, 14);
+  // Chimney
+  ctx.fillStyle = '#555'; ctx.fillRect(x+14, y-6, 8, 10);
+  // Window
+  ctx.fillStyle = 'rgba(180,230,255,0.6)'; ctx.fillRect(x+56, y+3, 12, 10);
+  // Headlight
+  ctx.fillStyle = '#ffe066'; ctx.beginPath(); ctx.arc(x+4, y+15, 4, 0, Math.PI*2); ctx.fill();
+  ctx.strokeStyle = '#cc9900'; ctx.lineWidth = 0.5; ctx.stroke();
+  // Body stripe
+  ctx.fillStyle = '#e74c3c'; ctx.fillRect(x, y+14, 80, 3);
+}
+
+function draw() { drawScene(trainX, gateAngle); }
+
+function tick(now) {
+  const dt = Math.min(now - lastTime, 50);
+  lastTime = now;
+
+  trainX += speedMult * 0.045 * dt;
+
+  // Smooth gate servo animation (realistic ~0.6s travel at real SG90 speed)
+  const gateSpeed = 0.12 * dt;
+  if (Math.abs(gateAngle - targetAngle) < 0.5) gateAngle = targetAngle;
+  else gateAngle += (targetAngle - gateAngle > 0 ? 1 : -1) * Math.min(gateSpeed, Math.abs(targetAngle - gateAngle));
+
+  updateGateUI();
+
+  const d = dist();
+  const z = zone(d);
+
+  if (Math.abs(d - lastLogDist) >= 3 || z !== lastZone) {
+    document.getElementById('distVal').textContent = d;
+    loopN++; document.getElementById('loopCount').textContent = loopN;
+    const zc = z==='safe'?'#27ae60':z==='warn'?'#f1c40f':'#e74c3c';
+    const zt = z==='safe'?'SAFE':z==='warn'?'WARNING':'DANGER';
+    addSerial(`Distance: <span>${d} cm</span>&nbsp;&nbsp;Zone: <span style="color:${zc}">${zt}</span>`);
+    lastLogDist = d;
+  }
+
+  if (z !== lastZone) {
+    setZone(z);
+    if (z === 'danger') {
+      targetAngle = 0;
+      addSerial('&gt;&gt; Gate CLOSING — servo → 0°', '#e74c3c');
+    } else if (lastZone === 'danger') {
+      targetAngle = 90;
+      addSerial('&gt;&gt; Gate OPENING — servo → 90°', '#27ae60');
+    }
+    lastZone = z;
+  }
+
+  // Vibration sensor
+  const vd = document.getElementById('vibDot');
+  const vl = document.getElementById('vibLabel');
+  if (d < 400 && d > 0) {
+    const vib = Math.sin(now * 0.03) > 0.3;
+    if (vib !== vibActive) {
+      vibActive = vib;
+      if (vib) { vd.classList.add('active'); vl.textContent = 'HIGH'; }
+      else { vd.classList.remove('active'); vl.textContent = 'LOW'; }
+    }
+  } else { vd.classList.remove('active'); vl.textContent = 'LOW'; }
+
+  // Buzzer
+  buzzPhase += dt;
+  const interval = buzzFast ? 180 : 550;
+  if (z !== 'safe' && buzzPhase > interval) {
+    buzzPhase = 0; buzzOn = !buzzOn;
+    const bd = document.getElementById('buzzDot');
+    const bl = document.getElementById('buzzLabel');
+    if (buzzOn) { bd.classList.add('active'); bl.textContent = buzzFast?'BEEP!':'beep'; }
+    else { bd.classList.remove('active'); bl.textContent = 'OFF'; }
+  } else if (z === 'safe') {
+    document.getElementById('buzzDot').classList.remove('active');
+    document.getElementById('buzzLabel').textContent = 'OFF';
+  }
+
+  if (trainX > W + 60) {
+    trainX = -220;
+    addSerial('// Train cleared — resetting cycle', '#6a9955');
+    lastZone = ''; lastLogDist = -999;
+  }
+
+  draw();
+  if (running) raf = requestAnimationFrame(tick);
+}
+
+draw();
+</script>
